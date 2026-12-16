@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Universal In/Out-put Helper · 试用</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f4f7f6; color: #172f3b; font: 15px/1.6 system-ui, sans-serif }
+  main { width: min(730px, 92vw); margin: clamp(22px, 6vh, 64px) auto; padding-bottom: 24px }
+  header, .row, nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap }
+  header { margin-bottom: 20px }
+  h1 { margin: 0; font-size: clamp(20px, 4vw, 25px); letter-spacing: -.025em }
+  h2 { margin: 0; font-size: 17px }
+  h2 span { margin-right: 10px; color: #087368; font: 600 14px ui-monospace, monospace }
+  nav { margin-left: auto; gap: 16px }
+  a { color: #066d63; font-size: 14px; text-decoration: none }
+  a:hover { text-decoration: underline }
+  p { margin: 6px 0 12px; color: #48616c }
+  kbd { padding: 1px 5px; white-space: nowrap; border: 1px solid #c8d9d8; border-radius: 5px; background: #fff; color: #174841 }
+  article { padding: 0 clamp(16px, 4vw, 26px); background: white; border: 1px solid #d7e2e2; border-radius: 16px }
+  section { padding: 20px 0 }
+  section + section, details { border-top: 1px solid #e3eae9 }
+  button { background: #e5f4f0; color: #066d63; padding: 5px 12px; font: 600 14px system-ui; border: 0; border-radius: 7px; cursor: pointer }
+  button:hover { background: #d3ede8 }
+  #sample { background: #f0f7f5; border-left: 3px solid #279789; padding: 12px 16px; font-size: 17px; user-select: text }
+  #sample::selection { background: #9bddcc; color: #082e29 }
+  .status { color: #46645e; margin: 6px 0 0; font-size: 13px }
+  .blocked { color: #a03926 }
+  #short, textarea { display: block; width: 100%; margin-top: 8px; border: 1px solid #b7c8d1; border-radius: 8px;
+    padding: 10px 12px; color: inherit; font: 16px/1.6 system-ui, sans-serif; resize: vertical }
+  :focus-visible { outline: 2px solid #08837c; outline-offset: 2px }
+  details { padding: 14px 0; color: #48616c; font-size: 14px }
+  summary { cursor: pointer }
+  output { display: flex; flex-wrap: wrap; gap: 6px; min-height: 48px; align-items: center; color: #526874 }
+  output span { background: #dff5ee; color: #075a51; padding: 4px 10px; border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100% }
+  footer { margin-top: 16px; color: #526874; font-size: 14px }
+</style>
+<main>
+  <header>
+    <h1>Universal In/Out-put Helper</h1>
+    <nav aria-label="GitHub 使用说明">
+      <a href="https://github.com/ComplicatedWinds/UniversalInOutPutHelper/blob/master/QUICKSTART.md" target="_blank" rel="noopener noreferrer">使用说明</a>
+      <a href="https://github.com/ComplicatedWinds/UniversalInOutPutHelper#readme" target="_blank" rel="noopener noreferrer">详细使用说明</a>
+    </nav>
+  </header>
+  <article>
+    <section>
+      <div class="row">
+        <h2><span>01</span>复制选区</h2>
+        <button id="select" type="button">选中示例</button>
+      </div>
+      <p>选中下面几个字，先试 <kbd>Ctrl + C</kbd>，再按 <kbd>Alt + C</kbd>。</p>
+      <div id="sample">明月松间照，清泉石上流。</div>
+      <p class="status" id="copy-result" role="status">这段文字可以选中，普通复制已禁用。</p>
+    </section>
+    <section>
+      <h2><span>02</span><label for="long">填入文字</label></h2>
+      <p>点进框内，试试 <kbd>Ctrl + Shift + V</kbd> 整段填入，或 <kbd>Alt + V</kbd> 逐字输入。</p>
+      <textarea id="long" rows="3" aria-label="禁用普通粘贴的多行框" placeholder="这里拦截普通粘贴。按 Alt + Y 打开右侧面板。"></textarea>
+      <p class="status" id="result" role="status">按 Esc 可停止逐字输入。</p>
+    </section>
+    <section>
+      <h2><span>03</span><label for="short">核对结果</label></h2>
+      <input id="short" maxlength="20" aria-label="单行试用" placeholder="按 Ctrl + V 检查复制结果，限 20 个字符">
+    </section>
+    <details>
+      <summary>最近 16 次输入</summary>
+      <output id="events">每次输入会在这里显示一格。</output>
+      <label><input id="reject-hash" type="checkbox"> 测试中断时，拒绝包含 # 的输入</label>
+    </details>
+  </article>
+  <footer id="status">正在加载同目录的脚本…</footer>
+</main>
+<script src="./typewriter.user.js" onerror="this.dataset.failed='未加载脚本，请将 typewriter.user.js 与本页放在同一目录，再刷新。'"></script>
+<script>
+  const statusLine = document.querySelector('#status');
+  statusLine.textContent = document.scripts[0].dataset.failed || '本地试用 · 无需安装扩展 · 本页不会保存或提交输入内容';
+  const sample = document.querySelector('#sample');
+  const copyResult = document.querySelector('#copy-result');
+  document.querySelector('#select').addEventListener('click', () => {
+    const range = document.createRange();
+    range.selectNodeContents(sample);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    copyResult.textContent = '已选中示例。按 Alt + C 复制。';
+  });
+  // 只拦截与示例相交的普通复制。页面上的帮助文字、输入框仍能正常复制。
+  function rejectCopy(event) {
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed || !selection.getRangeAt(0).intersectsNode(sample)) return;
+    event.preventDefault();
+    copyResult.textContent = '普通复制被拦截，保留选区按 Alt + C。';
+  }
+  document.addEventListener('copy', rejectCopy, true);
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.code === 'KeyC') rejectCopy(event);
+  }, true);
+  const blocked = document.querySelector('#long');
+  const result = document.querySelector('#result');
+  function rejectPaste(event) {
+    if (event.target !== blocked) return;
+    event.preventDefault();
+    result.className = 'status blocked';
+    result.textContent = '网页已拦截普通粘贴。现在试试 Ctrl + Shift + V。';
+  }
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.code === 'KeyV') rejectPaste(event);
+  }, true);
+  document.addEventListener('paste', rejectPaste, true);
+  blocked.addEventListener('beforeinput', event => {
+    if (event.inputType === 'insertFromPaste') rejectPaste(event);
+  });
+  blocked.addEventListener('input', () => {
+    result.className = 'status';
+    result.textContent = blocked.value ? '输入框已收到文字。' : '输入框已清空。';
+  });
+  const output = document.querySelector('#events');
+  const rejectHash = document.querySelector('#reject-hash');
+  for (const field of [blocked, document.querySelector('#short')]) {
+    field.addEventListener('beforeinput', event => {
+      if (rejectHash.checked && event.data?.includes('#')) event.preventDefault();
+    });
+    field.addEventListener('input', event => {
+      if (!output.childElementCount) output.textContent = '';
+      const item = document.createElement('span');
+      const preview = event.data?.length > 80 ? event.data.slice(0, 78) + '…' : event.data;
+      item.textContent = event.inputType === 'insertLineBreak' ? '↵' : preview === ' ' ? '␣' : preview || '编辑';
+      output.append(item);
+      if (output.childElementCount > 16) output.firstElementChild.remove();
+    });
+  }
+</script>
+</html>
