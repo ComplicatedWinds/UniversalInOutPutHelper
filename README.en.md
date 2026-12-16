@@ -53,7 +53,9 @@ New text replaces the selection. With no selection, it goes at the cursor. Singl
 - **整段填入** inserts all the text at once. Try this for long passages or multiline code. If only part of the text appears, try **逐字输入**.
 - **逐字输入** types one character at a time. The default delay is 100 ms. Press **Alt + Y**, enter a whole number from 20 to 5000 in **每字间隔** (milliseconds per character), then select **逐字输入**. Reloading the page resets the delay.
 
-In some editors, autocomplete may appear or typing may stop at the end of the first line. Try **整段填入** if this happens. **Stopping keeps the text already inserted.** Select that text before retrying the entire passage to avoid duplicates.
+**Stopping keeps the text already inserted.** In a regular text field, press **Ctrl + Z** to undo. If the page rejects text you entered through the panel or typing stops partway through, press **Alt + Y** in the original field to recover your draft. Closing the panel or reloading the page discards the draft.
+
+In some editors, autocomplete may appear or typing may stop at the end of the first line. Try **整段填入** if this happens. If the panel flags a matching prefix, select **从待输入文字中去掉重复开头** to continue where you left off. Check **保留重复内容** only if you want to insert the same text again. To replace the partial text instead, select it before inserting the full passage.
 
 ## Copying text
 

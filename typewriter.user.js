@@ -21,7 +21,7 @@
  *
  * 使用
  *   Alt + C          复制当前选中的纯文本。普通 Ctrl + C 和 Ctrl + V 保持网页原有行为。
- *   Alt + Y          在右侧打开输入面板，可整段填入、逐字输入或调整间隔。
+ *   Alt + Y          在右侧打开输入面板。写入失败时，在原输入框重新打开可找回草稿。
  *   Alt + V          逐字输入剪贴板文字。默认每字 100 毫秒，可调 20 至 5000 毫秒。
  *   Ctrl + Shift + V 一次填入本次粘贴事件中的纯文本。
  *   Esc              关闭面板或停止逐字输入，已写入部分保留。
@@ -32,6 +32,7 @@
  *   复制只取用户主动选择的文字，不扫描整页，不复制密码框，不做图片识别。
  *   输入支持普通文本框、搜索框、电话框、多行框及能连接的 CodeMirror 5/6、Ace、Monaco。
  *   选中内容会被替换。单行框不接收换行。失焦、内容或选区异常时停止，写入后请核对。
+ *   普通文本框优先使用浏览器的撤销记录，代码编辑器使用各自的编辑接口。
  *   不自动保存或提交。脚本不上传文字，目标网页仍可以读取写入其中的内容。
  *
  * 权限
@@ -64,6 +65,7 @@
   // 间隔和待输入内容只在当前页面内存中使用，不写入浏览器存储。
   let interval = 100;
   let ui, pending, pasteOnce, stopTyping, noticeTimer;
+  const drafts = new WeakMap();
 
   // 部分网页组件包含独立的 DOM 树，需要找到真正接收键盘输入的内部元素。
   function focusedField() {
@@ -302,25 +304,80 @@
 
   function notice(message, running = false, duration = 4200) {
     clearTimeout(noticeTimer);
-    ui.message.textContent = message;
+    // 输入中只改同一文本节点，结束时才替换它，避免 Chromium 把每个字拆成一次撤销。
+    if (running && ui.message.firstChild) ui.message.firstChild.data = message;
+    else ui.message.textContent = message;
     ui.stop.hidden = !running;
     ui.bar.hidden = false;
     if (!running) noticeTimer = setTimeout(() => { ui.bar.hidden = true; }, duration);
   }
 
+  // setRangeText 不会加入浏览器的撤销栈。优先让浏览器编辑当前选区，保留原生撤销和重做。
+  function insertNative(field, text, multiline) {
+    if (typeof document.execCommand !== 'function') return false;
+    const command = text === '\n' && document.queryCommandSupported?.('insertLineBreak')
+      ? 'insertLineBreak' : 'insertText';
+    // Chromium 整段写入多行会为每个片段分别触发 input，目标值已是全文。
+    // 仅在本次命令执行期间合并这些事件，保持一次整段填入只有一次通知。
+    const combine = event => {
+      if (event.isTrusted && event.composedPath()[0] === field &&
+          ['insertText', 'insertLineBreak'].includes(event.inputType)) event.stopImmediatePropagation();
+    };
+    if (multiline) window.addEventListener('input', combine, true);
+    try {
+      return document.execCommand(command, false, text);
+    } catch {
+      return false;
+    } finally {
+      if (multiline) window.removeEventListener('input', combine, true);
+    }
+  }
+
+  // 仅在浏览器不支持原生编辑时，给这个输入框保留本次操作的一步撤销。
+  // 后续输入立即使记录失效，网页自行改写了内容也绝不回填旧值。
+  function rememberFallbackUndo(field, before, after) {
+    const controller = new AbortController();
+    const options = { capture: true, signal: controller.signal };
+    const unchanged = () => focusedField() === field && editable(field) && !editorRoot(field) &&
+      field.type === before.type && field.value === after;
+    field.addEventListener('input', () => controller.abort(), options);
+    field.addEventListener('keydown', event => {
+      if (!event.isTrusted || event.isComposing || event.code !== 'KeyZ' || event.altKey || event.shiftKey ||
+          !(event.ctrlKey || event.metaKey)) return;
+      if (!unchanged()) return controller.abort();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const edit = { inputType: 'historyUndo', bubbles: true, composed: true };
+      if (!field.dispatchEvent(new InputEvent('beforeinput', { ...edit, cancelable: true }))) return;
+      if (controller.signal.aborted || !unchanged()) return controller.abort();
+      controller.abort();
+      field.setRangeText(before.value, 0, after.length, 'end');
+      field.setSelectionRange(before.start, before.end, before.direction);
+      field.dispatchEvent(new InputEvent('input', edit));
+    }, options);
+  }
+
   // 两种模式共用一套检查。整段模式只写一次，逐字模式每次写一个完整字符。
   // 每轮重新比对原文和选区，取消时统一移除本次监听器和计时器。
-  async function typeText(state, text, whole = false) {
+  async function typeText(state, text, whole = false, fromPanel = false) {
     const { field, editor } = state;
     const controller = new AbortController();
     const { signal } = controller;
-    let index = 0, timer, characters;
+    let index = 0, written = 0, timer, characters, inserting = false, fallback;
 
     function finish(reason) {
       if (signal.aborted) return;
       controller.abort();
       clearTimeout(timer);
       stopTyping = null;
+      if (fallback && field.value === state.value && fallback.value !== state.value) {
+        rememberFallbackUndo(field, fallback, state.value);
+      }
+      if (fromPanel && reason && (written < text.length || conflict(state, false))) {
+        // 保留完整草稿。若已写入一部分，下次打开时由用户决定是否去掉重复开头。
+        drafts.set(field, { text, written, end: state.end });
+        reason += ' · 在原输入框按 Alt + Y 找回草稿';
+      }
       const done = whole ? (editor ? `${editor.name} · 代码已填入` : '已一次填入纯文本') : `输入完成，共 ${index} 个字符`;
       notice(reason ? `已停止 · ${reason}` : done);
     }
@@ -339,7 +396,7 @@
         if (index === characters.length) return finish();
         const { start, end, value } = state;
         const character = characters[index].replace(/\n/g, editor?.eol || '\n');
-        let options;
+        let options, notify = false;
         if (editor) {
           // 由编辑器处理选区、撤销记录和变更通知，不再给临时输入框重复发事件。
           editor.insert(character, start, end);
@@ -353,15 +410,30 @@
           const accepted = field.dispatchEvent(new InputEvent('beforeinput', { ...options, cancelable: true }));
           if (!accepted) return finish('网页取消了本次输入');
           if (!ready()) return;
-          field.setRangeText(character, start, end, 'end');
+          const multiline = !newline && character.includes('\n');
+          inserting = true;
+          let native;
+          try {
+            native = !fallback && insertNative(field, character, multiline);
+          } finally {
+            inserting = false;
+          }
+          if (!native) {
+            // 命令不可用时先重新核对，避免重复写入或覆盖网页自行更改的内容。
+            if (!ready()) return;
+            fallback ??= { value, start, end, type: state.type, direction: state.direction };
+            field.setRangeText(character, start, end, 'end');
+          }
+          notify = !native || multiline;
         }
         state.value = value.slice(0, start) + character + value.slice(end);
         state.start = state.end = start + character.length;
-        if (!editor) {
+        if (notify) {
           if (!ready()) return;
           field.dispatchEvent(new InputEvent('input', options));
         }
         if (!ready()) return;
+        written += characters[index].length;
         index++;
         if (!whole) notice(`逐字输入  ${index} / ${characters.length}`, true);
         timer = setTimeout(step, index === characters.length ? 120 : interval);
@@ -381,7 +453,7 @@
       field.addEventListener(name, interrupted, { capture: true, signal });
     }
     field.addEventListener('beforeinput', event => {
-      if (event.isTrusted) interrupted();
+      if (event.isTrusted && !inserting) interrupted();
     }, { capture: true, signal });
     window.addEventListener('pointerdown', event => {
       if (event.target !== ui.host) interrupted();
@@ -493,23 +565,37 @@
     else showPanel(state);
   }
 
-  // 只有光标在文末、无选区且全文与粘贴内容的开头完全一致时，才提供续写选项。
+  // 有选区时按用户意图替换。恢复草稿时还要核对上次已写入的片段和光标位置。
   function sameBeginning(state, text) {
-    if (!state?.editor || state.start !== state.end || state.end !== state.value.length) return '';
+    if (!state || state.start !== state.end) return '';
+    const draft = state.draft;
+    if (draft?.written && draft.end === state.end) {
+      const written = draft.text.slice(0, draft.written);
+      if (text.startsWith(written) && state.value.slice(0, state.end).replace(/\r\n?/g, '\n').endsWith(written)) return written;
+    }
+    if (!state.editor || state.end !== state.value.length) return '';
+    // 第一行尚未换行就中断时，已有内容也可能正好是待填入代码的开头。
     const prefix = state.value.replace(/\r\n?/g, '\n');
-    return prefix.trim() && prefix.includes('\n') && text.startsWith(prefix) ? prefix : '';
+    return prefix.trim() && text.startsWith(prefix) ? prefix : '';
   }
 
   function updateDuplicateHint() {
     const prefix = sameBeginning(pending, ui.source.value);
     ui.duplicate.hidden = !prefix;
     ui.strip.hidden = prefix.length === ui.source.value.length;
-    ui.hint.textContent = ui.strip.hidden ? '这段代码已经完整填入。' : '开头与编辑器中已有的代码相同。';
+    ui.hint.textContent = ui.strip.hidden ? '这段内容已经完整填入。' : '开头与已填入的内容相同。';
+    ui.keep.checked = false;
   }
 
-  function showPanel(state, message = '', text = '') {
+  function showPanel(state, message = '', text) {
     pending = state;
     const { field, editor, start, end } = state;
+    if (text === undefined && drafts.has(field)) {
+      state.draft = drafts.get(field);
+      drafts.delete(field);
+      text = state.draft.text;
+      message = '已恢复上次未完成的草稿，请核对填入位置。';
+    }
     const label = editor ? `第 ${state.value.slice(0, start).split('\n').length} 行` :
       field.getAttribute('aria-label') || field.placeholder || field.name || field.id;
     const kind = editor?.name || (field.type === 'textarea' ? '多行文本框' : '单行文本框');
@@ -517,7 +603,7 @@
     ui.target.textContent = [kind, label?.slice(0, 48), position].filter(Boolean).join(' · ');
     ui.bar.hidden = true;
     ui.interval.value = interval;
-    ui.source.value = text;
+    ui.source.value = text ?? '';
     updateDuplicateHint();
     ui.error.textContent = message;
     ui.dialog.showModal();
@@ -543,6 +629,10 @@
     if (!pending || stopTyping) return;
     const state = pending;
     const text = ui.source.value;
+    if (sameBeginning(state, text) && !ui.keep.checked) {
+      ui.error.textContent = ui.strip.hidden ? '如需重复填入，请勾选「保留重复内容」。' : '请先去掉重复开头，或勾选「保留重复内容」。';
+      return;
+    }
     const delay = ui.interval.valueAsNumber;
     const error = validate(state, text);
     if (error) {
@@ -555,7 +645,7 @@
     }
     if (!whole) interval = delay;
     closePanel();
-    typeText(state, text, whole);
+    typeText(state, text, whole, true);
   }
 
   // 用独立的样式范围隔开网页和面板。所有文字通过 textContent 或 value 写入。
@@ -587,6 +677,8 @@
       textarea { display:block; resize:vertical; width:100%; height:150px; margin:6px 0 14px; }
       .duplicate { padding:10px; margin-bottom:12px; background:#fff5d9; border-radius:8px; color:#724509; }
       .duplicate button { background:#f9e4ad; margin-top:6px; }
+      .duplicate label { display:block; margin-top:6px; }
+      .duplicate input { width:auto; margin:0 6px 0 0; vertical-align:middle; }
       input { width:90px; margin:0 6px; padding:5px 8px; }
       :focus-visible { outline:2px solid #08837c; outline-offset:2px; }
       footer { display:flex; justify-content:flex-end; gap:10px; margin-top:16px; flex-wrap:wrap; }
@@ -612,16 +704,25 @@
     source.autocomplete = 'off';
     source.spellcheck = false;
     source.placeholder = '在这里粘贴或输入文字';
-    source.addEventListener('input', updateDuplicateHint);
+    source.addEventListener('input', () => {
+      updateDuplicateHint();
+      error.textContent = '';
+    });
     const duplicate = add(dialog, 'div');
     duplicate.className = 'duplicate';
     const hint = add(duplicate, 'div');
     const strip = add(duplicate, 'button', '从待输入文字中去掉重复开头');
+    const keepLabel = add(duplicate, 'label');
+    const keep = add(keepLabel, 'input');
+    keep.type = 'checkbox';
+    keepLabel.append('保留重复内容');
+    keep.addEventListener('change', () => { error.textContent = ''; });
     strip.addEventListener('click', () => {
       const prefix = sameBeginning(pending, source.value);
       if (!prefix || prefix === source.value) return;
       source.value = source.value.slice(prefix.length);
       updateDuplicateHint();
+      error.textContent = '';
       source.focus();
       source.setSelectionRange(0, 0);
     });
@@ -645,12 +746,12 @@
     const bar = add(root, 'aside');
     bar.setAttribute('role', 'status');
     bar.hidden = true;
-    const message = add(bar, 'span');
+    const message = add(bar, 'span', ' ');
     const stop = add(bar, 'button', '停止 Esc');
     stop.addEventListener('mousedown', event => event.preventDefault());
     stop.addEventListener('click', () => stopTyping?.('手动停止'));
     document.documentElement.append(host);
-    return { host, dialog, target, source, interval, error, bar, message, stop, duplicate, hint, strip };
+    return { host, dialog, target, source, interval, error, bar, message, stop, duplicate, hint, strip, keep };
   }
 
   // 只响应用户的快捷键。输入法组词期间不抢按键，普通 Ctrl + V 保持原样。
