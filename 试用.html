@@ -24,10 +24,12 @@
   button:hover { background: #d3ede8 }
   #sample { background: #f0f7f5; border-left: 3px solid #279789; padding: 12px 16px; font-size: 17px; user-select: text }
   #sample::selection { background: #9bddcc; color: #082e29 }
+  .locked { user-select: none !important; color: #48616c }
   .status { color: #46645e; margin: 6px 0 0; font-size: 13px }
   .blocked { color: #a03926 }
-  #short, textarea { display: block; width: 100%; margin-top: 8px; border: 1px solid #b7c8d1; border-radius: 8px;
+  #short, textarea, iframe { display: block; width: 100%; margin-top: 8px; border: 1px solid #b7c8d1; border-radius: 8px;
     padding: 10px 12px; color: inherit; font: 16px/1.6 system-ui, sans-serif; resize: vertical }
+  iframe { height: 110px; padding: 0 }
   :focus-visible { outline: 2px solid #08837c; outline-offset: 2px }
   details { padding: 14px 0; color: #48616c; font-size: 14px }
   summary { cursor: pointer }
@@ -52,6 +54,9 @@
       <p>选中下面几个字，先试 <kbd>Ctrl + C</kbd>，再按 <kbd>Alt + C</kbd>。</p>
       <div id="sample">明月松间照，清泉石上流。</div>
       <p class="status" id="copy-result" role="status">这段文字可以选中，普通复制已禁用。</p>
+      <p>下面一行禁止拖选。先点空白处，按 <kbd>Alt + C</kbd>，拖选后再按一次 <kbd>Alt + C</kbd>。</p>
+      <div class="locked" onselectstart="return false" onmousedown="return false">竹喧归浣女，莲动下渔舟。</div>
+      <p class="status">这行说明可以直接选中，按 Ctrl + C 正常复制。</p>
     </section>
     <section>
       <h2><span>02</span><label for="long">填入文字</label></h2>
@@ -62,6 +67,12 @@
     <section>
       <h2><span>03</span><label for="short">核对结果</label></h2>
       <input id="short" maxlength="20" aria-label="单行试用" placeholder="按 Ctrl + V 检查复制结果，限 20 个字符">
+    </section>
+    <section>
+      <h2><span>04</span>模拟学习通答题框</h2>
+      <p>选中下方的“待补充”，按 <kbd>Alt + Y</kbd> 填入两行文字。检查前后的文字和加粗格式是否保留。</p>
+      <iframe id="ueditor_0" title="模拟答题区" srcdoc="<!doctype html><meta charset=utf-8><style>body{font:16px/1.6 system-ui;color:#172f3b;min-height:80px}p{margin:0}</style><body class=view contenteditable=true><p><b>开头</b>，待补充，结尾。</p></body>"></iframe>
+      <p class="status" id="answer-result" role="status">这里模拟内嵌编辑区，普通粘贴已禁用。</p>
     </section>
     <details>
       <summary>最近 16 次输入</summary>
@@ -108,6 +119,20 @@
     if ((event.ctrlKey || event.metaKey) && event.code === 'KeyV') rejectPaste(event);
   }, true);
   document.addEventListener('paste', rejectPaste, true);
+  const answer = document.querySelector('#ueditor_0');
+  const answerResult = document.querySelector('#answer-result');
+  function setupAnswer() {
+    const body = answer.contentDocument.body;
+    body.addEventListener('paste', event => {
+      event.preventDefault();
+      answerResult.textContent = '普通粘贴被拦截，请试试 Ctrl + Shift + V。';
+    });
+    body.addEventListener('input', () => {
+      answerResult.textContent = body.textContent ? '答题框已收到输入。' : '答题框已清空。';
+    });
+  }
+  if (answer.contentDocument?.body?.isContentEditable) setupAnswer();
+  else answer.addEventListener('load', setupAnswer, { once: true });
   blocked.addEventListener('beforeinput', event => {
     if (event.inputType === 'insertFromPaste') rejectPaste(event);
   });
