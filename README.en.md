@@ -2,10 +2,10 @@
 
 [简体中文](./README.md) · **English**
 
-[![Userscript version](https://img.shields.io/badge/Userscript-v1.2.2-087368?logo=tampermonkey&logoColor=white)](#updates)
+[![Userscript version](https://img.shields.io/badge/Userscript-v1.2.3-087368?logo=tampermonkey&logoColor=white)](#updates)
 [![View the JavaScript source](https://img.shields.io/badge/JavaScript-323330?logo=javascript&logoColor=F7DF1E)](./typewriter.user.js)
 [![Report an issue on GitHub](https://img.shields.io/badge/GitHub-Issues-0969da?logo=github&logoColor=white)](https://github.com/ComplicatedWinds/UniversalInOutPutHelper/issues)
-[![No license specified](https://img.shields.io/badge/License-Not%20specified-6e7781)](#license)
+[![Personal use and local modification](https://img.shields.io/badge/License-Personal%20use-6e7781)](#license)
 
 Copy a selection as plain text, or insert text and code into a web page. Fill an editable field all at once or type one character at a time at your preferred speed.
 
@@ -93,4 +93,4 @@ To publish an update, increase `@version` in the [userscript header](./typewrite
 
 ## License
 
-This project does not currently specify an open source license.
+`bihongcue876` publishes this script under the [Personal Use and Local Modification License](./LICENSE). You may install and modify it locally for your own use and share links to the author's official releases. You need separate permission to distribute the original or a modified version, even for free.

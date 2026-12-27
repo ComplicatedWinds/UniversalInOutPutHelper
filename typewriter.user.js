@@ -1,7 +1,11 @@
 // ==UserScript==
 // @name         Universal In/Out-put Helper
+// @name:zh-CN   通用输入输出助手
 // @namespace    local.typewriter
-// @version      1.2.2
+// @version      1.2.3
+// @author       bihongcue876
+// @license      仅限自用和本地修改，未经授权不得再分发
+// @tag          复制 粘贴 逐字输入 文本编辑
 // @description  选中文字后按 Alt + C 复制。Ctrl + Shift + V 整段填入，Alt + V 逐字输入，Alt + Y 打开右侧面板，Esc 停止。
 // @homepageURL  https://github.com/ComplicatedWinds/UniversalInOutPutHelper#readme
 // @supportURL   https://github.com/ComplicatedWinds/UniversalInOutPutHelper/issues

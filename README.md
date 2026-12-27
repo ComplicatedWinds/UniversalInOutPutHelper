@@ -2,10 +2,10 @@
 
 **简体中文** · [English](./README.en.md)
 
-[![脚本版本](https://img.shields.io/badge/Userscript-v1.2.2-087368?logo=tampermonkey&logoColor=white)](#发布更新)
+[![脚本版本](https://img.shields.io/badge/Userscript-v1.2.3-087368?logo=tampermonkey&logoColor=white)](#发布更新)
 [![查看 JavaScript 源码](https://img.shields.io/badge/JavaScript-323330?logo=javascript&logoColor=F7DF1E)](./typewriter.user.js)
 [![在 GitHub 反馈问题](https://img.shields.io/badge/GitHub-Issues-0969da?logo=github&logoColor=white)](https://github.com/ComplicatedWinds/UniversalInOutPutHelper/issues)
-[![许可证未指定](https://img.shields.io/badge/License-Not%20specified-6e7781)](#许可证)
+[![仅限自用和本地修改](https://img.shields.io/badge/License-Personal%20use-6e7781)](#许可证)
 
 复制网页上选中的纯文本，或把写好的文字和代码填入网页。可以整段填入，也可以按指定间隔逐字输入。
 
@@ -89,4 +89,4 @@
 
 ## 许可证
 
-本项目尚未指定开源许可证。
+作者为 `bihongcue876`。本脚本采用[自用和本地修改许可](./LICENSE)。你可以安装自用、在本地修改，也可以分享作者发布的官方链接。向他人分发原版或修改版，无论免费还是收费，都需另获授权。
