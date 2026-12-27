@@ -24,7 +24,7 @@
   button:hover { background: #d3ede8 }
   #sample { background: #f0f7f5; border-left: 3px solid #279789; padding: 12px 16px; font-size: 17px; user-select: text }
   #sample::selection { background: #9bddcc; color: #082e29 }
-  .locked { user-select: none !important; color: #48616c }
+  #sample ~ .locked { user-select: none !important; color: #48616c }
   .status { color: #46645e; margin: 6px 0 0; font-size: 13px }
   .blocked { color: #a03926 }
   #short, textarea, iframe { display: block; width: 100%; margin-top: 8px; border: 1px solid #b7c8d1; border-radius: 8px;
@@ -70,7 +70,7 @@
     </section>
     <section>
       <h2><span>04</span>模拟学习通答题框</h2>
-      <p>选中下方的“待补充”，按 <kbd>Alt + Y</kbd> 填入两行文字。检查前后的文字和加粗格式是否保留。</p>
+      <p>选中下方的“待补充”，按 <kbd>Alt + Y</kbd> 填入两行文字。检查前后的文字和加粗格式，再选中这两行按 <kbd>Alt + C</kbd>，粘贴到面板检查有无多余空行。</p>
       <iframe id="ueditor_0" title="模拟答题区" srcdoc="<!doctype html><meta charset=utf-8><style>body{font:16px/1.6 system-ui;color:#172f3b;min-height:80px}p{margin:0}</style><body class=view contenteditable=true><p><b>开头</b>，待补充，结尾。</p></body>"></iframe>
       <p class="status" id="answer-result" role="status">这里模拟内嵌编辑区，普通粘贴已禁用。</p>
     </section>

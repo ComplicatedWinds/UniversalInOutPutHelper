@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) · **English**
 
-[![Userscript version](https://img.shields.io/badge/Userscript-v1.2.1-087368?logo=tampermonkey&logoColor=white)](#updates)
+[![Userscript version](https://img.shields.io/badge/Userscript-v1.2.2-087368?logo=tampermonkey&logoColor=white)](#updates)
 [![View the JavaScript source](https://img.shields.io/badge/JavaScript-323330?logo=javascript&logoColor=F7DF1E)](./typewriter.user.js)
 [![Report an issue on GitHub](https://img.shields.io/badge/GitHub-Issues-0969da?logo=github&logoColor=white)](https://github.com/ComplicatedWinds/UniversalInOutPutHelper/issues)
 [![No license specified](https://img.shields.io/badge/License-Not%20specified-6e7781)](#license)
@@ -57,13 +57,13 @@ New text replaces the selection. With no selection, it goes at the cursor. Singl
 - **整段填入** inserts all the text at once. Try this for long passages or multiline code. If only part of the text appears, try **逐字输入**.
 - **逐字输入** types one character at a time. The default delay is 100 ms. Press **Alt + Y**, enter a whole number from 20 to 5000 in **每字间隔** (milliseconds per character), then select **逐字输入**. Reloading the page resets the delay.
 
-**Stopping keeps the text already inserted.** In a regular text field, press **Ctrl + Z** to undo. If the page rejects text you entered through the panel or typing stops partway through, press **Alt + Y** in the original field to recover your draft. Closing the panel or reloading the page discards the draft.
+**Stopping keeps the text already inserted.** In a regular text field, press **Ctrl + Z** to undo. If the page rejects text you entered through the panel or typing stops partway through, press **Alt + Y** in the original field to recover your draft. Canceling the panel or reloading the page or answer frame discards the corresponding draft. To keep a copy, select text in the panel and press **Ctrl + C** or **Alt + C**.
 
 In some editors, autocomplete may appear or typing may stop at the end of the first line. Try **整段填入** if this happens. If the panel flags a matching prefix, select **从待输入文字中去掉重复开头** to continue where you left off. Check **保留重复内容** only if you want to insert the same text again. To replace the partial text instead, select it before inserting the full passage.
 
 ## Copying text
 
-Use **Ctrl + C** as usual when it works. If the page blocks copying or adds extra text, keep the selection and press **Alt + C**. Read-only text fields also support copying.
+Use **Ctrl + C** as usual when it works. If the page blocks copying or adds extra text, keep the selection and press **Alt + C**. Read-only text fields also support copying. In a Chaoxing answer, **Alt + C** copies adjacent paragraphs with a single line break and preserves blank lines.
 
 If you cannot select page text, click a blank spot in the page body, press **Alt + C**, drag to select, and press **Alt + C** again within 15 seconds. Copying, pressing **Esc**, switching windows, or waiting for the timeout restores the page. [Demo 01](./试用.html#sample) covers ordinary copying, blocked copying, and blocked selection.
 

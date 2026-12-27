@@ -2,7 +2,7 @@
 
 **简体中文** · [English](./README.en.md)
 
-[![脚本版本](https://img.shields.io/badge/Userscript-v1.2.1-087368?logo=tampermonkey&logoColor=white)](#发布更新)
+[![脚本版本](https://img.shields.io/badge/Userscript-v1.2.2-087368?logo=tampermonkey&logoColor=white)](#发布更新)
 [![查看 JavaScript 源码](https://img.shields.io/badge/JavaScript-323330?logo=javascript&logoColor=F7DF1E)](./typewriter.user.js)
 [![在 GitHub 反馈问题](https://img.shields.io/badge/GitHub-Issues-0969da?logo=github&logoColor=white)](https://github.com/ComplicatedWinds/UniversalInOutPutHelper/issues)
 [![许可证未指定](https://img.shields.io/badge/License-Not%20specified-6e7781)](#许可证)
@@ -57,13 +57,13 @@
 - **整段填入**适合长文或多行代码。如果只填入了部分文字，可以试试「逐字输入」。
 - **逐字输入**默认每字间隔 100 毫秒。要调整速度，按 **Alt + Y** 打开面板，在「每字间隔」中输入 20 到 5000 之间的整数（单位为毫秒），再点击「逐字输入」。刷新页面后恢复默认值。
 
-**中途停止会保留已写入的内容。** 普通文本框可按 **Ctrl + Z** 撤销。通过面板填入时，如果网页拒绝输入或中途停止，在原输入框按 **Alt + Y** 可找回草稿。关闭面板或刷新页面会丢弃草稿。
+**中途停止会保留已写入的内容。** 普通文本框可按 **Ctrl + Z** 撤销。通过面板填入时，如果网页拒绝输入或中途停止，在原输入框按 **Alt + Y** 可找回草稿。取消面板、刷新页面或重新加载答题框都会丢弃对应的草稿。需要留一份时，可在面板中选中文字按 **Ctrl + C** 或 **Alt + C** 复制。
 
 部分代码编辑器在第一行末尾可能弹出补全列表或中断输入。这时可以改用「整段填入」。重试时若面板提示开头重复，点击「从待输入文字中去掉重复开头」即可续写。确实要重复插入时，勾选「保留重复内容」。要替换已写入的部分，先选中它再填入全文。
 
 ## 复制说明
 
-能正常复制时，照常按 **Ctrl + C**。如果网页拦截复制或在结果里追加文字，保留选区，按 **Alt + C** 或用脚本菜单里的「复制选中文字」。助手只复制选中的纯文本，也支持只读文本框。
+能正常复制时，照常按 **Ctrl + C**。如果网页拦截复制或在结果里追加文字，保留选区，按 **Alt + C** 或用脚本菜单里的「复制选中文字」。助手只复制选中的纯文本，也支持只读文本框。复制学习通答题框中的多段文字时，相邻段落之间只换一次行，原有空行会保留。
 
 **拖不动、选不中时**，先点正文的空白处，按 **Alt + C**，在 15 秒内拖选文字，再按一次 **Alt + C** 复制。复制完成、按 **Esc**、切换窗口或超时都会恢复原样。可以用[试用页第 01 项](./试用.html#sample)分别测试正常复制、拦截复制和禁止拖选。
 

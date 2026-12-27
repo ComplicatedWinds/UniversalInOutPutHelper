@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Universal In/Out-put Helper
 // @namespace    local.typewriter
-// @version      1.2.1
+// @version      1.2.2
 // @description  选中文字后按 Alt + C 复制。Ctrl + Shift + V 整段填入，Alt + V 逐字输入，Alt + Y 打开右侧面板，Esc 停止。
 // @homepageURL  https://github.com/ComplicatedWinds/UniversalInOutPutHelper#readme
 // @supportURL   https://github.com/ComplicatedWinds/UniversalInOutPutHelper/issues
@@ -16,35 +16,6 @@
 // @grant        GM_setClipboard
 // ==/UserScript==
 
-/*
- * Universal In/Out-put Helper · 通用输入输出助手
- *
- * 使用
- *   Alt + C          复制选中的纯文本。正文无法选中时先按一次，拖选后再按一次。
- *   Alt + Y          在右侧打开输入面板。写入失败时，在原输入框重新打开可找回草稿。
- *   Alt + V          逐字输入剪贴板文字。默认每字 100 毫秒，可调 20 至 5000 毫秒。
- *   Ctrl + Shift + V 一次填入本次粘贴事件中的纯文本。
- *   Esc              关闭面板或停止逐字输入，已写入部分保留。
- *   帮助             浏览器右上角的油猴或脚本猫菜单，以及面板右上角。
- *                    「使用说明」打开快速指南，「详细使用说明」打开 GitHub 项目首页。
- *
- * 范围
- *   复制只取用户主动选择的文字，不扫描整页，不复制密码框，不做图片识别。
- *   输入支持普通文本框、搜索框、电话框、多行框、同源 UEditor 答题区及 CodeMirror 5/6、Ace、Monaco。
- *   选中内容会被替换。单行框不接收换行。失焦、内容或选区异常时停止，写入后请核对。
- *   普通文本框优先使用浏览器的撤销记录，代码编辑器使用各自的编辑接口。
- *   不自动保存或提交。脚本不上传文字，目标网页仍可以读取写入其中的内容。
- *
- * 权限
- *   在 HTTP/HTTPS 页面开始加载时注册快捷键。使用页面上下文以访问代码编辑器实例。
- *   GM_registerMenuCommand 注册扩展菜单，GM_openInTab 仅在点击说明时打开新标签页。
- *   GM_setClipboard 用于主动复制选区。只有 Alt + V 会请求读取系统剪贴板。
- *
- * 发布与更新
- *   仓库根目录放置 typewriter.user.js、试用.html、README.md 和 QUICKSTART.md。
- *   更换仓库或分支时运行 node configure.cjs https://github.com/用户名/仓库名 分支名
- *   发布新脚本时递增 @version，保留 @name、@namespace 和更新文件路径。
- */
 (() => {
   'use strict';
 
@@ -52,19 +23,15 @@
   const GITHUB_BRANCH = 'master';
   const projectURL = `https://github.com/${GITHUB_REPO}`;
 
-  // 仅在主动点选时打开说明，保留正在编辑的页面和面板草稿。
   function openHelp(detailed) {
     const helpURL = detailed ? `${projectURL}#readme` : `${projectURL}/blob/${GITHUB_BRANCH}/QUICKSTART.md`;
-    if (typeof GM_openInTab === 'function') {
-      GM_openInTab(helpURL, { active: true });
-    } else {
-      window.open(helpURL, '_blank', 'noopener,noreferrer');
-    }
+    if (typeof GM_openInTab === 'function') GM_openInTab(helpURL, { active: true });
+    else window.open(helpURL, '_blank', 'noopener,noreferrer');
   }
 
   // 间隔和待输入内容只在当前页面内存中使用，不写入浏览器存储。
   let interval = 100;
-  let ui, pending, pasteOnce, stopTyping, stopSelecting, noticeTimer;
+  let ui, pending, copyOnce, pasteOnce, stopTyping, stopSelecting, noticeTimer;
   const drafts = new WeakMap();
 
   // 部分网页组件包含独立的 DOM 树，需要找到真正接收键盘输入的内部元素。
@@ -74,9 +41,10 @@
     return field;
   }
 
+  const readOnlySelector = ':disabled, [readonly], [aria-disabled="true"], [aria-readonly="true"]';
+
   function visible(field, doc = document) {
-    return field.isConnected && field.ownerDocument === doc &&
-      !field.matches(':disabled, [readonly], [aria-disabled="true"], [aria-readonly="true"]') &&
+    return field.isConnected && field.ownerDocument === doc && !field.matches(readOnlySelector) &&
       !field.closest('[inert]') && field.getClientRects().length > 0 &&
       (field.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true);
   }
@@ -108,20 +76,20 @@
     return field.closest('.CodeMirror, .cm-editor, .ace_editor, .monaco-editor');
   }
 
-  // 只读取这次调用时的选区。编辑器的隐藏输入框可能装有其他内容，不直接复制它。
   function selectionText(field) {
     // 从扩展菜单调用时，按焦点进入同源子页面，不读取其它框或外层残留的选区。
     while (field?.matches('iframe')) {
-      if (!field.contentDocument) return '';
-      field = focusedField(field.contentDocument);
+      const doc = field.contentDocument;
+      if (!doc) return '';
+      if (doc.body && doc.activeElement === doc.body && editorRoot(field)) return selectedAnswer(doc);
+      field = focusedField(doc);
     }
     const root = editorRoot(field);
     if (root) {
       try {
-        // 复制和写入分别判断。只读代码区也可以有真实选区，仅读取选中的片段。
-        return connectEditor(root, field).selectedText();
+        return connectEditor(root, field).selections().filter(Boolean).join('\n');
       } catch {
-        // 未识别的编辑器只尝试浏览器的可见选区。
+        // 不复制编辑器的隐藏输入缓冲区。
         if (field.matches('textarea')) return '';
       }
     } else if (field?.matches('input, textarea')) {
@@ -135,7 +103,9 @@
   // 没有选区时按 Alt + C，临时允许拖选网页正文。不改变输入控件的鼠标操作。
   function allowSelection() {
     const style = document.createElement('style');
-    style.textContent = ':root body, :root body * { -webkit-user-select:text !important; user-select:text !important }';
+    // 分层的 !important 可覆盖网页未分层的 ID 规则，移除样式即可恢复。
+    const rule = ':root body, :root body * { -webkit-user-select:text !important; user-select:text !important }';
+    style.textContent = 'CSSLayerBlockRule' in window ? `@layer { ${rule} }` : rule;
     document.documentElement.append(style);
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };
@@ -152,10 +122,9 @@
       stopSelecting = null;
       ui.bar.hidden = true;
     };
-    const duration = 15000;
-    const timer = setTimeout(stopSelecting, duration);
+    const timer = setTimeout(stopSelecting, 15000);
     window.addEventListener('blur', stopSelecting, options);
-    notice('请在 15 秒内拖选正文，再按 Alt + C 复制 · Esc 取消', false, duration);
+    notice('请在 15 秒内拖选正文，再按 Alt + C 复制 · Esc 取消', false, 0);
   }
 
   async function writeClipboard(text) {
@@ -166,24 +135,18 @@
     }
     if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
     // HTTP 页面可能没有剪贴板 API。只处理这次主动复制，并明确写入选中的纯文本。
-    let copied = false;
-    function onCopy(event) {
-      event.stopImmediatePropagation();
-      event.preventDefault();
-      event.clipboardData.setData('text/plain', text);
-      copied = true;
-    }
-    window.addEventListener('copy', onCopy, true);
+    copyOnce = text;
     try {
-      if (!document.execCommand('copy') || !copied) throw new Error('浏览器未允许复制');
+      if (!document.execCommand('copy') || copyOnce) throw new Error('浏览器未允许复制');
     } finally {
-      window.removeEventListener('copy', onCopy, true);
+      copyOnce = null;
     }
   }
 
   async function copySelection() {
-    if (stopTyping || ui?.dialog.open) return;
-    const field = focusedField();
+    const draft = editingDraft();
+    if (stopTyping || (ui?.dialog.open && !draft)) return;
+    const field = draft ? ui.source : focusedField();
     const text = selectionText(field); // 恢复禁选样式后，浏览器可能不再返回选中文字。
     if (stopSelecting) stopSelecting();
     else if (!text && !field?.matches('input, textarea, iframe') && !field?.isContentEditable && !editorRoot(field)) {
@@ -196,7 +159,7 @@
     } catch {
       message = '未能复制，请检查脚本管理器或浏览器的剪贴板权限';
     }
-    if (!stopTyping && !ui?.dialog.open) notice(message, false, 2400);
+    if (!stopTyping && (draft || !ui?.dialog.open)) notice(message, false, 2400);
   }
 
   class EditorError extends Error {}
@@ -241,6 +204,18 @@
     visit(body);
     checkEditor(start != null && end != null, '请将光标放在答题正文中');
     return { value, start, end };
+  }
+
+  // 浏览器复制相邻的 <p> 时可能多出空行。仅在可见文字一致时采用答题框的换行和缩进。
+  function selectedAnswer(doc) {
+    const selection = doc.getSelection();
+    const shown = answerText(selection?.toString() || '');
+    if (!shown || selection.rangeCount !== 1) return shown;
+    const range = selection.getRangeAt(0);
+    if (!doc.body.contains(range.commonAncestorContainer)) return shown;
+    const { value, start, end } = readAnswer(range.commonAncestorContainer, range);
+    const text = value.slice(start, end).replace(/\ufffc/g, '');
+    return text.replace(/\s+/g, ' ') === shown.replace(/\s+/g, ' ') ? text : shown;
   }
 
   function connectAnswer(frame) {
@@ -297,8 +272,7 @@
     };
   }
 
-  // selectedText 仅读取选区。写入时 read 返回文档与选区的 UTF-16 偏移量，
-  // insert 仅替换当前选区。找不到可用接口时停止，避免误写临时输入框。
+  // 只读时也能复制多个选区。写入只允许一个选区，偏移量按 UTF-16 计算。
   function connectEditor(root, field) {
     if (root instanceof HTMLIFrameElement) return connectAnswer(root);
     const locked = '代码编辑器为只读状态';
@@ -308,7 +282,7 @@
       const doc = cm.getDoc();
       return {
         name: 'CodeMirror 5', root, eol: doc.lineSeparator?.() || '\n',
-        selectedText() { return doc.getSelections().filter(Boolean).join('\n'); },
+        selections: () => doc.getSelections(),
         read() {
           checkEditor(root.CodeMirror === cm && cm.getDoc() === doc && cm.getInputField() === field);
           checkEditor(!cm.getOption('readOnly') && !cm.getOption('disableInput'), locked);
@@ -326,9 +300,7 @@
       checkEditor(view?.dom === root && view.contentDOM === field, '未能连接 CodeMirror 6 的代码区');
       return {
         name: 'CodeMirror 6', root,
-        selectedText() {
-          return view.state.selection.ranges.map(r => view.state.sliceDoc(r.from, r.to)).filter(Boolean).join('\n');
-        },
+        selections: () => view.state.selection.ranges.map(r => view.state.sliceDoc(r.from, r.to)),
         read() {
           const { doc, selection, readOnly } = view.state;
           checkEditor(view.contentDOM === field && view.dom === root && !view.destroyed);
@@ -349,7 +321,7 @@
       const session = ace.getSession(), doc = session.getDocument();
       return {
         name: 'Ace', root, eol: doc.getNewLineCharacter(),
-        selectedText() { return ace.selection.getAllRanges().map(r => session.getTextRange(r)).filter(Boolean).join('\n'); },
+        selections: () => ace.selection.getAllRanges().map(r => session.getTextRange(r)),
         read() {
           checkEditor(root.env?.editor === ace && ace.getSession() === session && session.getDocument() === doc);
           checkEditor(!ace.getReadOnly(), locked);
@@ -370,7 +342,7 @@
     checkEditor(model, '未能连接 Monaco 的代码区，请确认光标在代码正文中');
     return {
       name: 'Monaco', root, eol: model.getEOL(),
-      selectedText() { return editor.getSelections().map(r => model.getValueInRange(r)).filter(Boolean).join('\n'); },
+      selections: () => editor.getSelections().map(r => model.getValueInRange(r)),
       read() {
         checkEditor(editor.getDomNode() === root && editor.getModel() === model && !model.isDisposed());
         checkEditor(!editor.getOption(api.editor.EditorOption.readOnly), locked);
@@ -393,7 +365,6 @@
     };
   }
 
-  // 首次定位和后续核对使用同一套读取规则。
   function readTarget(field, editor) {
     if (!editor) {
       checkEditor(editable(field) && !editorRoot(field), '请先点进可编辑的文本框、答题框或代码区');
@@ -401,8 +372,7 @@
         end: field.selectionEnd, direction: field.selectionDirection };
     }
     checkEditor(visible(editor.root) && editor.root.contains(field), '原编辑区已失效或不可编辑');
-    checkEditor(!field.matches(':disabled, [readonly], [aria-readonly="true"], [aria-disabled="true"]'),
-      '代码编辑器为只读状态');
+    checkEditor(!field.matches(readOnlySelector), '代码编辑器为只读状态');
     return editor.read();
   }
 
@@ -416,7 +386,8 @@
     try {
       const root = editorRoot(field);
       const editor = root && connectEditor(root, field);
-      return { field, editor, ...readTarget(field, editor) };
+      // 同一个 iframe 重载后会有新的正文，草稿和输入监听都跟随原正文。
+      return { field, editor, target: editor?.body || field, ...readTarget(field, editor) };
     } catch (error) {
       notice(editorMessage(error));
     }
@@ -459,23 +430,21 @@
     else ui.message.textContent = message;
     ui.stop.hidden = !running;
     ui.bar.hidden = false;
-    if (!running) noticeTimer = setTimeout(() => { ui.bar.hidden = true; }, duration);
+    if (!running && duration > 0) noticeTimer = setTimeout(() => { ui.bar.hidden = true; }, duration);
   }
 
-  // setRangeText 不会加入浏览器的撤销栈。优先让浏览器编辑当前选区，保留原生撤销和重做。
+  // 优先保留浏览器原生撤销。setRangeText 不会加入撤销栈。
   function insertNative(field, text, multiline) {
-    if (typeof document.execCommand !== 'function') return false;
     const command = text === '\n' && document.queryCommandSupported?.('insertLineBreak')
       ? 'insertLineBreak' : 'insertText';
-    // Chromium 整段写入多行会为每个片段分别触发 input，目标值已是全文。
-    // 仅在本次命令执行期间合并这些事件，保持一次整段填入只有一次通知。
+    // Chromium 多行写入会分段触发 input，合并为一次通知。
     const combine = event => {
       if (event.isTrusted && event.composedPath()[0] === field &&
           ['insertText', 'insertLineBreak'].includes(event.inputType)) event.stopImmediatePropagation();
     };
     if (multiline) window.addEventListener('input', combine, true);
     try {
-      return document.execCommand(command, false, text);
+      return document.execCommand?.(command, false, text);
     } catch {
       return false;
     } finally {
@@ -483,8 +452,7 @@
     }
   }
 
-  // 仅在浏览器不支持原生编辑时，给这个输入框保留本次操作的一步撤销。
-  // 后续输入立即使记录失效，网页自行改写了内容也绝不回填旧值。
+  // 备用写入只保留一步撤销，后续输入或网页改写会使记录失效。
   function rememberFallbackUndo(field, before, after) {
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };
@@ -507,7 +475,6 @@
     }, options);
   }
 
-  // 等待粘贴和实际写入共用失焦处理，结束后由调用者统一移除监听器。
   function onLeave(target, signal, cancel) {
     target.addEventListener('blur', cancel, { signal });
     window.addEventListener('blur', cancel, { signal });
@@ -517,8 +484,7 @@
 
   // 整段写一次，逐字每次写一个完整字符。保留最后一次检查以捕捉网页异步回写。
   async function typeText(state, text, whole = false, fromPanel = false) {
-    const { field, editor } = state;
-    const target = editor?.body || field;
+    const { field, editor, target } = state;
     const controller = new AbortController();
     const { signal } = controller;
     let index = 0, written = 0, timer, characters, inserting = false, fallback;
@@ -533,7 +499,7 @@
       }
       if (fromPanel && reason && (written < text.length || conflict(state, false))) {
         // 保留完整草稿。若已写入一部分，下次打开时由用户决定是否去掉重复开头。
-        drafts.set(field, { text, written, end: state.end });
+        drafts.set(target, { text, written, end: state.end });
         reason += ' · 在原输入框按 Alt + Y 找回草稿';
       }
       const done = whole ? (editor ? `${editor.name} · 已填入` : '已一次填入纯文本') : `输入完成，共 ${index} 个字符`;
@@ -603,17 +569,18 @@
     const lostFocus = () => finish('焦点已离开原输入框');
     onLeave(target, signal, lostFocus);
     const interrupted = () => finish('检测到手动操作');
+    const capture = { capture: true, signal };
     for (const name of ['compositionstart', 'paste', 'cut', 'drop']) {
-      target.addEventListener(name, interrupted, { capture: true, signal });
+      target.addEventListener(name, interrupted, capture);
     }
     target.addEventListener('beforeinput', event => {
       if (event.isTrusted && !inserting) interrupted();
-    }, { capture: true, signal });
+    }, capture);
     window.addEventListener('pointerdown', event => {
       if (event.target !== ui.host) interrupted();
-    }, { capture: true, signal });
+    }, capture);
     if (editor?.body) {
-      field.contentWindow.addEventListener('pointerdown', interrupted, { capture: true, signal });
+      field.contentWindow.addEventListener('pointerdown', interrupted, capture);
       field.contentWindow.addEventListener('pagehide', lostFocus, { signal });
     }
     ui.bar.classList.toggle('top', (editor?.root || field).getBoundingClientRect().bottom > innerHeight - 100);
@@ -660,33 +627,39 @@
       pasteOnce = null;
     }
     pasteOnce = { state, release };
-    onLeave(state.editor?.body || state.field, controller.signal, release);
+    onLeave(state.target, controller.signal, release);
     window.addEventListener('pointerdown', release, { capture: true, signal: controller.signal });
   }
 
-  function editingDraft() {
-    return ui?.dialog.open && ui.source.matches(':focus');
+  function editingDraft(event) {
+    return ui?.dialog.open && ui.source.matches(':focus') && (!event || event.target === ui.host);
   }
 
   function onPaste(event) {
     if (!event.isTrusted) return;
-    if (editingDraft() && event.target === ui.host) {
-      event.stopImmediatePropagation(); // 面板内保留浏览器自己的粘贴行为。
-      return;
-    }
+    if (editingDraft(event)) return event.stopImmediatePropagation();
     if (!pasteOnce) return;
     const { state, release } = pasteOnce;
     release();
     // 富文本里的 paste 可能落到光标所在的 <p> 或 <span>，keydown 则发给 body。
     const source = event.composedPath()[0];
-    if (!event.cancelable || (state.editor?.body ? !state.editor.body.contains(source) : source !== state.field)) return;
+    if (!event.cancelable || (state.editor?.body ? !state.target.contains(source) : source !== state.target)) return;
     event.preventDefault(); // 由脚本写入一次，防止浏览器再插入一份。
     event.stopImmediatePropagation();
     typeText(state, event.clipboardData?.getData('text/plain') || '', true);
   }
 
+  window.addEventListener('copy', event => {
+    if (copyOnce) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      event.clipboardData.setData('text/plain', copyOnce);
+      copyOnce = null;
+    } else if (editingDraft(event)) event.stopImmediatePropagation();
+  }, true);
+
   window.addEventListener('beforeinput', event => {
-    if (event.isTrusted && event.inputType === 'insertFromPaste' && editingDraft() && event.target === ui.host) {
+    if (event.isTrusted && event.inputType === 'insertFromPaste' && editingDraft(event)) {
       event.stopImmediatePropagation();
     }
   }, true);
@@ -716,25 +689,26 @@
     return prefix.trim() && text.startsWith(prefix) ? prefix : '';
   }
 
-  function updateDuplicateHint() {
+  function refreshDraft(message = '') {
     const prefix = sameBeginning(pending, ui.source.value);
     ui.duplicate.hidden = !prefix;
     ui.strip.hidden = prefix.length === ui.source.value.length;
     ui.hint.textContent = ui.strip.hidden ? '这段内容已经完整填入。' : '开头与已填入的内容相同。';
     ui.keep.checked = false;
+    ui.error.textContent = message;
   }
 
   function showPanel(state, message = '', text) {
-    const { field, editor, start, end } = state;
+    const { field, editor, target, start, end } = state;
     try {
       editor?.saveSelection?.();
     } catch (error) {
       return notice(editorMessage(error));
     }
     pending = state;
-    if (text === undefined && drafts.has(field)) {
-      state.draft = drafts.get(field);
-      drafts.delete(field);
+    if (text === undefined && drafts.has(target)) {
+      state.draft = drafts.get(target);
+      drafts.delete(target);
       text = state.draft.text;
       message = '已恢复上次未完成的草稿，请核对填入位置。';
     }
@@ -746,8 +720,7 @@
     ui.bar.hidden = true;
     ui.interval.value = interval;
     ui.source.value = text ?? '';
-    updateDuplicateHint();
-    ui.error.textContent = message;
+    refreshDraft(message);
     ui.dialog.showModal();
     ui.source.focus();
   }
@@ -780,19 +753,14 @@
       ui.error.textContent = ui.strip.hidden ? '如需重复填入，请勾选「保留重复内容」。' : '请先去掉重复开头，或勾选「保留重复内容」。';
       return;
     }
-    const delay = ui.interval.valueAsNumber;
     const error = validate(state, text);
-    if (error) {
-      ui.error.textContent = error;
+    if (error || (!whole && !ui.interval.validity.valid)) {
+      ui.error.textContent = error || '间隔应为 20 到 5000 的整数，单位为毫秒。';
       return;
     }
-    if (!whole && (!Number.isInteger(delay) || delay < 20 || delay > 5000)) {
-      ui.error.textContent = '间隔应为 20 到 5000 的整数，单位为毫秒。';
-      return;
-    }
-    if (!whole) interval = delay;
+    if (!whole) interval = ui.interval.valueAsNumber;
     if (!closePanel()) {
-      drafts.set(state.field, { text, written: 0, end: state.end });
+      drafts.set(state.target, { text, written: 0, end: state.end });
       return;
     }
     typeText(state, text, whole, true);
@@ -854,10 +822,7 @@
     source.autocomplete = 'off';
     source.spellcheck = false;
     source.placeholder = '在这里粘贴或输入文字';
-    source.addEventListener('input', () => {
-      updateDuplicateHint();
-      error.textContent = '';
-    });
+    source.addEventListener('input', () => refreshDraft());
     const duplicate = add(dialog, 'div');
     duplicate.className = 'duplicate';
     const hint = add(duplicate, 'div');
@@ -871,14 +836,13 @@
       const prefix = sameBeginning(pending, source.value);
       if (!prefix || prefix === source.value) return;
       source.value = source.value.slice(prefix.length);
-      updateDuplicateHint();
-      error.textContent = '';
+      refreshDraft();
       source.focus();
       source.setSelectionRange(0, 0);
     });
     const speed = add(dialog, 'label', '每字间隔');
     const interval = add(speed, 'input');
-    Object.assign(interval, { type: 'number', min: '20', max: '5000' });
+    Object.assign(interval, { type: 'number', min: '20', max: '5000', required: true });
     speed.append('毫秒');
     add(dialog, 'p', '长文可以整段填入。逐字输入时按 Esc 停止，已写入的内容会保留。');
     const error = add(dialog, 'div');
@@ -907,61 +871,51 @@
   // 只响应用户的快捷键。输入法组词期间不抢按键，普通 Ctrl + V 保持原样。
   function onKeyDown(event) {
     if (!event.isTrusted || event.isComposing) return;
-    if (event.key === 'Escape' && stopSelecting) return stopSelecting();
+    const { key, code, repeat, ctrlKey, metaKey, shiftKey, altKey } = event;
+    if (key === 'Escape' && stopSelecting) return stopSelecting();
     // 脚本管理器也可能在编辑器的子页面注入脚本。正文快捷键统一由外层处理。
     if (event.currentTarget === window && event.target === document.body &&
         window.frameElement?.matches(ueFrameSelector)) return;
-    const pasteKey = (event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyV';
+    const command = (ctrlKey || metaKey) && !altKey;
+    const hotkey = altKey && !ctrlKey && !shiftKey && !metaKey && ['KeyV', 'KeyY', 'KeyC'].includes(code);
     if (ui?.dialog.open) {
-      if (pasteKey && editingDraft()) event.stopImmediatePropagation();
-      return;
+      if (!editingDraft()) return;
+      if (command && (code === 'KeyV' || (code === 'KeyC' && !shiftKey))) event.stopImmediatePropagation();
+      if (!hotkey || code !== 'KeyC') return;
     }
-    if (!event.repeat) pasteOnce?.release();
-    if (pasteKey && event.shiftKey) {
+    if (!repeat) pasteOnce?.release();
+    if (command && shiftKey && code === 'KeyV') {
       const field = focusedField();
       const target = field instanceof HTMLIFrameElement ? field.contentDocument?.body : field;
       if (event.composedPath()[0] !== target || (!editorRoot(field) && !editable(field))) return;
       // 允许浏览器产生 paste，仅对本次快捷键拦住网页自定义的按键处理。
       event.stopImmediatePropagation();
-      if (event.repeat || stopTyping) {
-        event.preventDefault();
-        return;
-      }
+      if (repeat || stopTyping) return event.preventDefault();
       const state = snapshot(field);
-      if (state) expectPaste(state);
-      else event.preventDefault();
-      return;
+      return state ? expectPaste(state) : event.preventDefault();
     }
-    const hotkey = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey &&
-      (event.code === 'KeyV' || event.code === 'KeyY' || event.code === 'KeyC');
     if (hotkey) {
       event.preventDefault();
       event.stopPropagation();
-      if (event.repeat) return;
-      if (event.code === 'KeyC') copySelection();
-      else activate(event.code === 'KeyV');
-      return;
+      if (repeat) return;
+      return code === 'KeyC' ? copySelection() : activate(code === 'KeyV');
     }
-    if (stopTyping) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        stopTyping('手动停止');
-      } else if (!['Shift', 'Alt', 'Control', 'Meta'].includes(event.key)) {
-        stopTyping('检测到按键');
-      }
-    }
+    if (!stopTyping || ['Shift', 'Alt', 'Control', 'Meta'].includes(key)) return;
+    if (key !== 'Escape') return stopTyping('检测到按键');
+    event.preventDefault();
+    event.stopPropagation();
+    stopTyping('手动停止');
   }
 
-  window.addEventListener('keydown', onKeyDown, true);
-  window.addEventListener('paste', onPaste, true);
-
-  // 键盘和粘贴事件不会从 iframe 冒泡到父页面。兼顾已加载、异步创建和重载的答题框。
+  // 键盘和粘贴事件不会从 iframe 冒泡到父页面。
+  function bindKeys(win) {
+    win.addEventListener('keydown', onKeyDown, true);
+    win.addEventListener('paste', onPaste, true);
+  }
   function bindAnswer(frame) {
-    if (!(frame instanceof HTMLIFrameElement) || !editorRoot(frame)) return;
-    frame.contentWindow.addEventListener('keydown', onKeyDown, true);
-    frame.contentWindow.addEventListener('paste', onPaste, true);
+    if (frame instanceof HTMLIFrameElement && editorRoot(frame)) bindKeys(frame.contentWindow);
   }
+  bindKeys(window);
   document.addEventListener('load', event => bindAnswer(event.target), true);
   document.querySelectorAll('iframe').forEach(bindAnswer);
 
